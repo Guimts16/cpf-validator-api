@@ -55,3 +55,29 @@ def test_rota_inexistente():
 def test_metodo_errado():
     r = cliente().get("/validar-cpf")
     assert r.status_code == 405
+
+
+def test_lote_valido_e_invalido():
+    r = cliente().post("/validar-cpfs",
+                       json={"cpfs": ["529.982.247-25", "111.111.111-11"]})
+    assert r.status_code == 200
+    assert r.get_json()["resultados"] == [
+        {"cpf": "529.982.247-25", "valido": True},
+        {"cpf": "111.111.111-11", "valido": False},
+    ]
+
+
+def test_lote_item_tipo_errado_nao_quebra():
+    r = cliente().post("/validar-cpfs", json={"cpfs": [123, None]})
+    assert r.status_code == 200
+    assert all(not item["valido"] for item in r.get_json()["resultados"])
+
+
+def test_lote_vazio_ou_ausente():
+    assert cliente().post("/validar-cpfs", json={"cpfs": []}).status_code == 400
+    assert cliente().post("/validar-cpfs", json={}).status_code == 400
+
+
+def test_lote_acima_do_limite():
+    r = cliente().post("/validar-cpfs", json={"cpfs": ["52998224725"] * 101})
+    assert r.status_code == 400
