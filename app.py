@@ -1,8 +1,12 @@
 from flask import Flask, request
 
 from cpf import cpf_ok
+from limite import Limitador
 
 app = Flask(__name__)
+
+# 60 requisições por minuto por IP nas rotas de validação.
+limitador = Limitador(maximo=60, janela_segundos=60)
 
 
 def erro(mensagem: str, status: int):
@@ -18,6 +22,9 @@ def saude():
 
 @app.post("/validar-cpf")
 def validar_cpf():
+    if not limitador.permitido(request.remote_addr or "desconhecido"):
+        return erro("Muitas requisições. Tente novamente em instantes.", 429)
+
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
