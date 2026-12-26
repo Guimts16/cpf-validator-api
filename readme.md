@@ -1,45 +1,105 @@
 # VerifyCPF
 
-API em Python com Flask para validar o formato e os dígitos verificadores de um CPF.
+API em Python com Flask para validar o formato e os dígitos verificadores de um CPF — individual ou em lote.
 
-## Requisitos
+> A validação é matemática: confere formato e dígitos verificadores. Ela **não** consulta a existência ou a situação cadastral do CPF na Receita Federal.
 
-- Python 3
-- pip
+## Estrutura
 
-## Instalação
+| Arquivo | Responsabilidade |
+|---|---|
+| `app.py` | Rotas HTTP, respostas de erro padronizadas |
+| `cpf.py` | Regra de validação (pura, sem Flask) |
+| `limite.py` | Rate limiting por IP |
+| `tests/` | Testes automatizados com pytest |
 
-Na pasta do projeto, instale o Flask:
+A regra de validação fica separada do framework de propósito: dá para testar e reutilizar sem subir servidor.
 
-```bash
-python -m pip install flask
-```
-
-## Executar
-
-Com o código da API salvo em `app.py`, execute:
+## Instalação e execução
 
 ```bash
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+# source .venv/bin/activate   # Linux/macOS
+pip install -r requirements.txt
 python -m flask --app app run
 ```
 
-A API estará disponível em `http://127.0.0.1:5000`.
+A API sobe em `http://127.0.0.1:5000`. O servidor embutido do Flask é para testes locais; em produção, use um servidor WSGI (ex.: gunicorn ou waitress).
 
-Se o arquivo tiver outro nome, substitua `app` pelo nome do arquivo sem a extensão `.py`.
+## Endpoints
 
-## Validar um CPF
+### `GET /saude`
 
-Envie uma requisição `POST` para `/validar-cpf`, com o cabeçalho `Content-Type: application/json` e o corpo:
+Health check.
+
+```json
+{"status": "ok"}
+```
+
+### `POST /validar-cpf`
+
+Corpo (`Content-Type: application/json`):
+
+```json
+{"cpf": "529.982.247-25"}
+```
+
+O CPF pode ir com ou sem pontos e traço. Resposta — HTTP 200:
+
+```json
+{"valido": true}
+```
+
+### `POST /validar-cpfs`
+
+Validação em lote, até 100 CPFs por chamada:
+
+```json
+{"cpfs": ["529.982.247-25", "111.111.111-11"]}
+```
 
 ```json
 {
-  "cpf": "529.982.247-25"
+  "resultados": [
+    {"cpf": "529.982.247-25", "valido": true},
+    {"cpf": "111.111.111-11", "valido": false}
+  ]
 }
 ```
 
-O CPF deve ser enviado como texto, com ou sem pontos e traço.
+Itens que não são texto voltam como `"valido": false`, sem derrubar a requisição inteira.
 
-### Teste pelo PowerShell
+### Erros
+
+Toda resposta de erro segue o mesmo formato:
+
+```json
+{"erro": "Campo 'cpf' é obrigatório."}
+```
+
+| Status | Quando |
+|---|---|
+| 400 | JSON inválido, campo ausente ou tipo errado, lote vazio ou acima de 100 |
+| 404 | Rota inexistente |
+| 405 | Método não permitido na rota |
+| 429 | Rate limit excedido |
+
+## Segurança
+
+- **Rate limiting:** 60 requisições por minuto por IP nas rotas de validação, para dificultar varredura/força bruta de CPFs. O estado fica em memória — com vários workers, o próximo passo seria Redis.
+- **Limite de lote:** máximo de 100 itens por chamada, para uma requisição não virar trabalho infinito.
+- **Entrada sempre validada no servidor:** tipo, presença e formato são conferidos antes da regra de negócio.
+
+## Testes
+
+```bash
+python -m pytest tests/ -q
+```
+
+Cobrem a regra de validação (formatos, dígitos, sequências repetidas, tipos errados), as rotas (sucesso, erros 400/404/405, lote) e o rate limiting (limite, IPs independentes, expiração da janela).
+
+## Exemplo rápido (PowerShell)
 
 ```powershell
 Invoke-RestMethod `
@@ -48,30 +108,3 @@ Invoke-RestMethod `
     -ContentType "application/json" `
     -Body '{"cpf":"529.982.247-25"}'
 ```
-
-### Respostas
-
-CPF válido — HTTP 200:
-
-```json
-{"valido": true}
-```
-
-CPF inválido — HTTP 200:
-
-```json
-{"valido": false}
-```
-
-Campo `cpf` ausente ou enviado em outro tipo — HTTP 400:
-
-```json
-{"erro": "Envie o campo 'cpf' como texto em um JSON."}
-```
-
-## Observações
-
-A validação verifica o formato e os dígitos verificadores. Ela não consulta a existência ou a situação cadastral do CPF na Receita Federal.
-
-O servidor iniciado pelo comando acima é destinado a testes locais.
-
